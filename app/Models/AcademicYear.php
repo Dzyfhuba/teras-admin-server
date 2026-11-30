@@ -18,8 +18,8 @@ class AcademicYear extends Model
     ];
 
     protected $casts = [
-        'date_start' => 'date',
-        'date_end' => 'date',
+        'date_start' => 'date:Y-m-d',
+        'date_end' => 'date:Y-m-d',
         'is_active' => 'boolean',
     ];
 
