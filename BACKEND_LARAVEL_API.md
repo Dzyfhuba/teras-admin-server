@@ -361,12 +361,11 @@ Gagal validasi:
 ## 12. Status dan Catatan Integrasi
 
 1. Import siswa membaca header field `Student`, mengenali nama sheet rombel, memvalidasi setiap baris, melewati duplikasi NIS/NISN, dan mengembalikan ringkasan hasil.
-2. `POST /api/students/import` dilindungi `auth:sanctum`. Middleware autentikasi dan otorisasi untuk endpoint lain tetap bagian dari task-02.
-3. Import membutuhkan tepat satu tahun ajaran aktif. `AcademicYearController` masih perlu diimplementasikan agar tahun ajaran dapat dikelola melalui API.
-4. Import mencari atau membuat rombel dari nama sheet dan menghubungkan siswa dengan status `aktif`. Cocokkan aturan ini dengan CRUD rombel task-07 saat integrasi.
-5. CRUD pada `StudentsController` dan `SectionController` masih berupa stub; keduanya tidak diubah oleh implementasi import ini.
-6. Route template `GET /api/students/import/template` sudah terdaftar, tetapi `StudentsImportTemplateController` masih berupa stub dan menjadi bagian task-06.
-7. Migration `sections` dan `student_sections` belum mendefinisikan foreign key atau batasan unik untuk relasinya. Tinjau integritas dan aturan duplikasi saat task-07/task-08 diintegrasikan.
+2. Import membutuhkan tepat satu tahun ajaran aktif. `AcademicYearController` masih perlu diimplementasikan agar tahun ajaran dapat dikelola melalui API.
+3. Import mencari atau membuat rombel dari nama sheet dan menghubungkan siswa dengan status `aktif`. Cocokkan aturan ini dengan CRUD rombel task-07 saat integrasi.
+4. CRUD pada `StudentsController` dan `SectionController` masih berupa stub; keduanya tidak diubah oleh implementasi import ini.
+5. Route template `GET /api/students/import/template` sudah terdaftar, tetapi `StudentsImportTemplateController` masih berupa stub dan menjadi bagian task-06.
+6. Migration `sections` dan `student_sections` belum mendefinisikan foreign key atau batasan unik untuk relasinya. Tinjau integritas dan aturan duplikasi saat task-07/task-08 diintegrasikan.
 
 ## 13. Urutan Implementasi
 

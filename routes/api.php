@@ -16,8 +16,7 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-// Route import yang mewajibkan autentikasi Sanctum
-Route::post('/students/import', [StudentsController::class, 'import'])->middleware('auth:sanctum');
+Route::post('/students/import', [StudentsController::class, 'import']);
 Route::get('/students/import/template', [StudentsImportTemplateController::class, 'download']);
 Route::get('/students/{student}/sections', [StudentsController::class, 'sections']);
 Route::post('/students/{student}/sections', [StudentsController::class, 'attachSection']);

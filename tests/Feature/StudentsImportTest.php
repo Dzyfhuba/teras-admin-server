@@ -3,7 +3,6 @@
 use App\Models\AcademicYear;
 use App\Models\Section;
 use App\Models\Student;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Maatwebsite\Excel\Concerns\Export;
@@ -56,8 +55,6 @@ final class StudentsImportTestWorkbook implements Export, WithMultipleSheets
 }
 
 it('imports students from recognized sheets and reports duplicate and invalid rows', function () {
-    $this->actingAs(User::factory()->create());
-
     AcademicYear::query()->create([
         'name' => '2026/2027',
         'is_active' => true,
@@ -115,7 +112,6 @@ it('imports students from recognized sheets and reports duplicate and invalid ro
 });
 
 it('returns 422 when the workbook contains an unknown sheet', function () {
-    $this->actingAs(User::factory()->create());
 
     AcademicYear::query()->create([
         'name' => '2026/2027',
@@ -141,7 +137,6 @@ it('returns 422 when the workbook contains an unknown sheet', function () {
 });
 
 it('returns 422 when no unique active academic year exists', function () {
-    $this->actingAs(User::factory()->create());
 
     $file = UploadedFile::fake()->createWithContent(
         'students.xlsx',
@@ -161,7 +156,6 @@ it('returns 422 when no unique active academic year exists', function () {
 });
 
 it('returns 422 when the upload is not an xlsx file', function () {
-    $this->actingAs(User::factory()->create());
 
     $file = UploadedFile::fake()->createWithContent('students.csv', 'nama_lengkap,nis');
 
@@ -171,14 +165,7 @@ it('returns 422 when the upload is not an xlsx file', function () {
 });
 
 it('returns 422 when the file field is missing', function () {
-    $this->actingAs(User::factory()->create());
-
     $this->postJson('/api/students/import')
         ->assertUnprocessable()
         ->assertJsonValidationErrors('file');
-});
-
-it('returns 401 when the request is unauthenticated', function () {
-    $this->postJson('/api/students/import')
-        ->assertUnauthorized();
 });
