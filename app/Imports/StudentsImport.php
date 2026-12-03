@@ -2,65 +2,104 @@
 
 namespace App\Imports;
 
-use App\Models\Student;
-use Illuminate\Database\Eloquent\Model;
-use Maatwebsite\Excel\Concerns\ToModel;
-use Maatwebsite\Excel\Concerns\WithEvents;
-use Maatwebsite\Excel\Concerns\WithHeadingRow;
+use App\Models\AcademicYear;
+use Maatwebsite\Excel\Concerns\Import;
+use Maatwebsite\Excel\Concerns\SkipsUnknownSheets;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
-use Maatwebsite\Excel\Events\BeforeSheet;
 
-class StudentsImport implements ToModel, WithEvents, WithHeadingRow, WithMultipleSheets
+class StudentsImport implements Import, SkipsUnknownSheets, WithMultipleSheets
 {
-    protected string $currentSheet = '';
+    /**
+     * @var array<string, StudentSheetImport>
+     */
+    private array $sheetImports = [];
 
-    public function model(array $row): ?Model
+    public function __construct(private readonly AcademicYear $academicYear) {}
+
+    /**
+     * @return list<string>
+     */
+
+    // Daftar nama sheet yang dikenali
+    public static function sheetNames(): array
     {
-
-        return new Student([
-            //
-        ]);
+        return [
+            '1 Al Fajr',
+            '1 Al Qomar',
+            '1 Ad Dhuha',
+            '2 Al Bayyinah',
+            '2 An Nur',
+            '2 Al Kautsar',
+            '2 Al Lail',
+            '3 An Naml',
+            '3 An Nahl',
+            '3 Al Ashr',
+            '3 Al Fill',
+            '3 Al Ankabut',
+            '4 Al Qolam',
+            '4 Al Buruj',
+            '4 Al Anfal',
+            '4 Al Mulk',
+            '5 Al Hijr',
+            '5 As Syams',
+            '5 Al Ahqaf',
+            '5 At Thur',
+            '6 Ar Rahman',
+            '6 Al Insan',
+            '6 As Saff',
+        ];
     }
 
+    /**
+     * @return array<string, StudentSheetImport>
+     */
+
+    // Membuat importer untuk tiap sheet
     public function sheets(): array
     {
-        return [
-            '1 Al Fajr' => $this,
-            '1 Al Qomar' => $this,
-            '1 Ad Dhuha' => $this,
-            '2 Al Bayyinah' => $this,
-            '2 An Nur' => $this,
-            '2 Al Kautsar' => $this,
-            '2 Al Lail' => $this,
-            '3 An Naml' => $this,
-            '3 An Nahl' => $this,
-            '3 Al Ashr' => $this,
-            '3 Al Fill' => $this,
-            '3 Al Ankabut' => $this,
-            '4 Al Qolam' => $this,
-            '4 Al Buruj' => $this,
-            '4 Al Anfal' => $this,
-            '4 Al Mulk' => $this,
-            '5 Al Hijr' => $this,
-            '5 As Syams' => $this,
-            '5 Al Ahqaf' => $this,
-            '5 At Thur' => $this,
-            '6 Ar Rahman' => $this,
-            '6 Al Insan' => $this,
-            '6 As Saff' => $this,
-        ];
+        foreach (self::sheetNames() as $sheetName) {
+            preg_match('/^([1-6])\s+(.+)$/', $sheetName, $matches);
+
+            $this->sheetImports[$sheetName] = new StudentSheetImport(
+                $sheetName,
+                (int) $matches[1],
+                $matches[2],
+                $this->academicYear,
+            );
+        }
+
+        return $this->sheetImports;
     }
 
-    public function registerEvents(): array
-    {
-        return [
-            BeforeSheet::class => function (BeforeSheet $event) {
-                $this->currentSheet = $event->getSheet()->getDelegate()->getTitle();
+    public function onUnknownSheet(string|int $sheetName): void {}
 
-                // Optional: If you need the 0-based sheet index instead:
-                // $worksheet = $event->getSheet()->getDelegate();
-                // $sheetIndex = $worksheet->getParent()->getIndex($worksheet);
-            },
+    /**
+     * @return array{
+     *     imported: int,
+     *     skipped: int,
+     *     failed: int,
+     *     errors: list<array{sheet: string, row: int, reason: string}>
+     * }
+     */
+
+    // Menggabungkan ringkasan hasil semua sheet
+    public function summary(): array
+    {
+        $summary = [
+            'imported' => 0,
+            'skipped' => 0,
+            'failed' => 0,
+            'errors' => [],
         ];
+
+        foreach ($this->sheetImports as $sheetImport) {
+            $sheetSummary = $sheetImport->summary();
+            $summary['imported'] += $sheetSummary['imported'];
+            $summary['skipped'] += $sheetSummary['skipped'];
+            $summary['failed'] += $sheetSummary['failed'];
+            array_push($summary['errors'], ...$sheetSummary['errors']);
+        }
+
+        return $summary;
     }
 }
