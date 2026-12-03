@@ -2,13 +2,16 @@
 
 namespace App\Models;
 
+use Database\Factories\AcademicYearFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class AcademicYear extends Model
 {
-    use SoftDeletes;
+    /** @use HasFactory<AcademicYearFactory> */
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'name',

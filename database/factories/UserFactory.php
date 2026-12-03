@@ -28,9 +28,9 @@ class UserFactory extends Factory
         return [
             'name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
-            'role' => UserRole::Staff,
+            'role' => fake()->randomElement(UserRole::cases()),
             'email_verified_at' => now(),
-            'password' => static::$password ??= Hash::make('password'),
+            'password' => static::$password ??= Hash::make(env('USER_FAKE_PASSWORD', '12345678')),
             'remember_token' => Str::random(10),
         ];
     }
