@@ -2,9 +2,7 @@
 
 namespace App\Http\Requests;
 
-use App\Models\DailyNote;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Validator;
 
 class UpdateDailyNoteRequest extends FormRequest
 {
@@ -34,27 +32,5 @@ class UpdateDailyNoteRequest extends FormRequest
             'category' => ['sometimes', 'nullable', 'string', 'max:100'],
             'status' => ['sometimes', 'nullable', 'string', 'max:100'],
         ];
-    }
-
-    /**
-     * Configure the validator instance to ensure note remains linked to a student or section.
-     */
-    public function withValidator(Validator $validator): void
-    {
-        $validator->after(function (Validator $validator): void {
-            /** @var DailyNote|null $dailyNote */
-            $dailyNote = $this->route('daily_note');
-
-            if (! $dailyNote instanceof DailyNote) {
-                return;
-            }
-
-            $studentId = $this->exists('student_id') ? $this->input('student_id') : $dailyNote->student_id;
-            $sectionId = $this->exists('section_id') ? $this->input('section_id') : $dailyNote->section_id;
-
-            if (empty($studentId) && empty($sectionId)) {
-                $validator->errors()->add('student_id', 'Catatan harian harus terhubung dengan siswa atau rombel.');
-            }
-        });
     }
 }

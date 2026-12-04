@@ -151,13 +151,36 @@ it('creates a daily note linked to a section and infers its academic year', func
         ->assertJsonPath('data.academic_year_id', $academicYear->id);
 });
 
-it('validates required fields and requires student_id or section_id when creating', function (): void {
+it('validates required fields when creating without requiring student_id or section_id', function (): void {
     $response = $this->postJson('/api/daily-notes', [
         'title' => 'Tanpa Siswa dan Rombel',
     ]);
 
     $response->assertUnprocessable()
-        ->assertJsonValidationErrors(['student_id', 'section_id', 'date', 'content']);
+        ->assertJsonValidationErrors(['date', 'content'])
+        ->assertJsonMissingValidationErrors(['student_id', 'section_id']);
+});
+
+it('creates a daily note without student_id and section_id', function (): void {
+    $academicYear = createAcademicYear(['is_active' => true]);
+
+    $response = $this->postJson('/api/daily-notes', [
+        'date' => '2026-11-28',
+        'title' => 'Catatan Umum',
+        'content' => 'Catatan tanpa siswa maupun rombel.',
+    ]);
+
+    $response->assertCreated()
+        ->assertJsonPath('message', 'Data berhasil disimpan')
+        ->assertJsonPath('data.student_id', null)
+        ->assertJsonPath('data.section_id', null)
+        ->assertJsonPath('data.academic_year_id', $academicYear->id);
+
+    $this->assertDatabaseHas('daily_notes', [
+        'title' => 'Catatan Umum',
+        'student_id' => null,
+        'section_id' => null,
+    ]);
 });
 
 it('shows, updates, and soft deletes a daily note', function (): void {
@@ -189,8 +212,17 @@ it('shows, updates, and soft deletes a daily note', function (): void {
     $this->patchJson("/api/daily-notes/{$note->id}", [
         'student_id' => null,
         'section_id' => null,
-    ])->assertUnprocessable()
-        ->assertJsonValidationErrors(['student_id']);
+    ])
+        ->assertSuccessful()
+        ->assertJsonPath('message', 'Data berhasil diperbarui')
+        ->assertJsonPath('data.student_id', null)
+        ->assertJsonPath('data.section_id', null);
+
+    $this->assertDatabaseHas('daily_notes', [
+        'id' => $note->id,
+        'student_id' => null,
+        'section_id' => null,
+    ]);
 
     $this->deleteJson("/api/daily-notes/{$note->id}")
         ->assertSuccessful()

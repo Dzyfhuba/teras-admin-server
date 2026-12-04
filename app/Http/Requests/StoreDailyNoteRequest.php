@@ -22,8 +22,8 @@ class StoreDailyNoteRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'student_id' => ['nullable', 'integer', 'exists:students,id', 'required_without:section_id'],
-            'section_id' => ['nullable', 'integer', 'exists:sections,id', 'required_without:student_id'],
+            'student_id' => ['nullable', 'integer', 'exists:students,id'],
+            'section_id' => ['nullable', 'integer', 'exists:sections,id'],
             'employee_id' => ['nullable', 'integer', 'exists:employees,id'],
             'academic_year_id' => ['nullable', 'integer', 'exists:academic_years,id'],
             'date' => ['required', 'date'],
