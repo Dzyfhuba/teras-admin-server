@@ -3,6 +3,9 @@
 namespace Database\Factories;
 
 use App\Models\DailyNote;
+use App\Models\Employee;
+use App\Models\Section;
+use App\Models\Student;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
