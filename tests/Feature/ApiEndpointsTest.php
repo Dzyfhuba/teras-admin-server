@@ -47,6 +47,9 @@ test('API resource endpoints return their expected status and JSON response', fu
     ...$resourceEndpoints('daily-notes'),
     ...$resourceEndpoints('promotions'),
     'student import' => ['POST', '/api/students/import', 200, $successResource],
+
+    // Import siswa diuji terpisah karena membuatuhkan uplod XLSX, autentikasi dan pemeriksaan database
+    'download student import template' => ['GET', '/api/students/import/template', 200, $successResource],
     'list sections for student' => ['GET', '/api/students/1/sections', 200, $successCollection],
     'attach section to student' => ['POST', '/api/students/1/sections', 201, $successResource],
     'activate academic year' => ['POST', '/api/academic-years/1/activate', 200, $successResource],

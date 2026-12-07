@@ -59,26 +59,20 @@ Data tersebut sudah dipersiapkan pada model `app/Models/Student.php` dan migrasi
 
 Tombol Import pada gambar seharusnya memanggil endpoint:
 
-- `POST /api/student/import`
+- `POST /api/students/import`
 
 Request menggunakan `multipart/form-data` dengan field `file`.
 
-Backend impor perlu:
+Aturan implementasi saat ini:
 
-- Memvalidasi bahwa file wajib ada.
-- Membatasi tipe file ke `.xlsx`.
-- Membatasi ukuran file.
-- Membaca heading pada setiap sheet Excel.
-- Memetakan kolom Excel ke field model `Student`.
-- Membaca nama sheet sebagai nama rombel.
-- Memisahkan nama sheet menjadi tingkat kelas dan nama kelas.
-- Membuat atau mencari data rombel yang sesuai.
-- Membuat relasi siswa ke rombel pada tahun ajaran aktif.
-- Mengabaikan baris kosong.
-- Mencegah duplikasi berdasarkan NIS atau NISN.
-- Memvalidasi format tanggal, jenis kelamin, dan field wajib.
-- Menjalankan proses dalam transaksi untuk mencegah data setengah tersimpan.
-- Mengembalikan ringkasan jumlah berhasil, dilewati, dan gagal beserta nomor baris.
+- File wajib berupa `.xlsx` maksimal 10 MB.
+- Heading baris pertama menggunakan key field model `Student` dalam format snake_case, misalnya `nama_lengkap`, `nis`, dan `tanggal_lahir`. `nama_lengkap` wajib; field lain boleh kosong.
+- Nama sheet harus cocok dengan salah satu nama rombel yang didaftarkan pada `app/Imports/StudentsImport.php`. Satu workbook boleh berisi hanya sebagian sheet tersebut.
+- Nama sheet dibaca sebagai tingkat dan nama rombel. Import menggunakan tepat satu tahun ajaran aktif dan mencari atau membuat rombel untuk tahun ajaran tersebut.
+- Baris kosong diabaikan. Nilai `jenis_kelamin` menerima `Laki-laki`/`Perempuan` atau `L`/`P`; tanggal Excel numerik dikonversi sebelum disimpan.
+- Baris dengan NIS atau NISN yang sudah ada dilewati. Baris yang tidak lolos validasi dilaporkan sebagai gagal.
+- Penyimpanan siswa dan relasi rombel berlangsung dalam transaksi import.
+- Respons memuat jumlah `imported`, `skipped`, dan `failed`, serta sheet, nomor baris, dan alasan untuk baris yang dilewati atau gagal.
 
 `app/Imports/StudentsImport.php` sudah mendefinisikan 23 sheet untuk kelas 1 sampai kelas 6. Contohnya:
 
@@ -89,13 +83,13 @@ Backend impor perlu:
 - 6 Al Insan.
 - 6 As Saff.
 
-Namun metode `model()` masih kosong. Implementasi tersebut belum memetakan data Excel dan belum membuat relasi ke `Section`.
+Implementasi importer dan endpoint berada di `app/Imports/StudentsImport.php`, `app/Imports/StudentSheetImport.php`, dan `app/Http/Controllers/StudentsController.php`. Template unduh tetap merupakan endpoint terpisah.
 
-Sebaiknya tersedia juga endpoint:
+Endpoint untuk mengunduh template telah didaftarkan terpisah:
 
 - `GET /api/students/import/template`
 
-Endpoint tersebut mengirim template Excel yang berisi heading dan sheet rombel agar format impor konsisten dengan frontend.
+Pembuatan file template dan implementasi unduhnya termasuk task-06; endpoint saat ini belum menghasilkan file Excel.
 
 ## 3. Rombel
 
@@ -364,30 +358,14 @@ Gagal validasi:
 }
 ```
 
-## 12. Masalah Kode yang Perlu Diperbaiki
+## 12. Status dan Catatan Integrasi
 
-1. `database/migrations/2026_11_19_025213_create_student_sections_table.php` menggunakan `App\Models\Students::class`, tetapi model yang tersedia bernama `Student`.
-
-2. Migrasi harus memperbaiki foreign key agar mengarah ke tabel `students`, bukan nama model atau tabel yang salah.
-
-3. Model `Student` belum menggunakan `SoftDeletes`, sedangkan tabel migration memiliki kolom `deleted_at`.
-
-4. Fillable `Student` belum mencakup:
-   - `ayah_nik`
-   - `ibu_nik`
-   - `wali_nik`
-
-5. Migrasi memiliki data ayah, ibu, dan wali yang lengkap, tetapi model tidak mencakup seluruh data NIK.
-
-6. `StudentsImport::model()` belum memetakan satu pun baris Excel ke model.
-
-7. `BeforeSheet` menyimpan nama sheet ke `$currentSheet`, tetapi sheet tersebut belum dipakai untuk menentukan rombel atau tahun ajaran.
-
-8. `SectionController`, `EmployeeController`, dan `AcademicYearController` masih kosong.
-
-9. Route import belum memakai middleware autentikasi.
-
-10. `StudentSection` menggunakan key `students_id`, sedangkan implementasi Laravel yang lazim dapat menggunakan `student_id` agar konsisten.
+1. Import siswa membaca header field `Student`, mengenali nama sheet rombel, memvalidasi setiap baris, melewati duplikasi NIS/NISN, dan mengembalikan ringkasan hasil.
+2. Import membutuhkan tepat satu tahun ajaran aktif. `AcademicYearController` masih perlu diimplementasikan agar tahun ajaran dapat dikelola melalui API.
+3. Import mencari atau membuat rombel dari nama sheet dan menghubungkan siswa dengan status `aktif`. Cocokkan aturan ini dengan CRUD rombel task-07 saat integrasi.
+4. CRUD pada `StudentsController` dan `SectionController` masih berupa stub; keduanya tidak diubah oleh implementasi import ini.
+5. Route template `GET /api/students/import/template` sudah terdaftar, tetapi `StudentsImportTemplateController` masih berupa stub dan menjadi bagian task-06.
+6. Migration `sections` dan `student_sections` belum mendefinisikan foreign key atau batasan unik untuk relasinya. Tinjau integritas dan aturan duplikasi saat task-07/task-08 diintegrasikan.
 
 ## 13. Urutan Implementasi
 
