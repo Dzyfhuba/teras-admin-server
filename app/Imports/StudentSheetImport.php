@@ -23,7 +23,7 @@ class StudentSheetImport implements OnEachRow, SkipsEmptyRows, SkipsOnFailure, W
     private array $errors = [];
 
     /**
-     * @var array<int, true>
+     * @var array<int, int>
      */
     private array $failedRows = [];
 
@@ -104,7 +104,7 @@ class StudentSheetImport implements OnEachRow, SkipsEmptyRows, SkipsOnFailure, W
             $rules[$field] = ['nullable', 'date'];
         }
 
-        $rules['jenis_kelamin'] = ['nullable', 'in:Laki-laki,Perempuan'];
+        $rules['jenis_kelamin'] = ['nullable', 'in:Laki-laki,Perempuan,Transgender'];
 
         return $rules;
     }
@@ -148,6 +148,7 @@ class StudentSheetImport implements OnEachRow, SkipsEmptyRows, SkipsOnFailure, W
             $row['jenis_kelamin'] = match (strtolower($row['jenis_kelamin'])) {
                 'l', 'laki laki', 'laki-laki' => 'Laki-laki',
                 'p', 'perempuan' => 'Perempuan',
+                'transgender' => 'Transgender',
                 default => $row['jenis_kelamin'],
             };
         }
@@ -155,14 +156,14 @@ class StudentSheetImport implements OnEachRow, SkipsEmptyRows, SkipsOnFailure, W
         return $row;
     }
 
-    // Mencatat baris yang gagal validasi 
+    // Mencatat baris yang gagal validasi
     public function onFailure(Failure ...$failures): void
     {
         foreach ($failures as $failure) {
             $rowNumber = $failure->row();
 
             if (! isset($this->failedRows[$rowNumber])) {
-                $this->failedRows[$rowNumber] = true;
+                $this->failedRows[$rowNumber] = count($this->errors);
                 $this->errors[] = [
                     'sheet' => $this->sheetName,
                     'row' => $rowNumber,
@@ -172,7 +173,7 @@ class StudentSheetImport implements OnEachRow, SkipsEmptyRows, SkipsOnFailure, W
                 continue;
             }
 
-            $errorIndex = array_key_last($this->errors);
+            $errorIndex = $this->failedRows[$rowNumber];
             $this->errors[$errorIndex]['reason'] .= ' '.implode(' ', $failure->errors());
         }
     }
@@ -205,7 +206,11 @@ class StudentSheetImport implements OnEachRow, SkipsEmptyRows, SkipsOnFailure, W
         return [
             'nama_lengkap.required' => 'Kolom nama_lengkap wajib diisi.',
             'nama_lengkap.string' => 'Kolom nama_lengkap harus berupa teks.',
-            'jenis_kelamin.in' => 'Kolom jenis_kelamin hanya menerima Laki-laki, Perempuan, L, atau P.',
+            'jenis_kelamin.in' => 'Kolom jenis_kelamin hanya menerima Laki-laki, Perempuan, Transgender, L, atau P.',
+            'tanggal_lahir.date' => 'Kolom tanggal_lahir harus berisi tanggal yang valid.',
+            'ayah_tanggal_lahir.date' => 'Kolom ayah_tanggal_lahir harus berisi tanggal yang valid.',
+            'ibu_tanggal_lahir.date' => 'Kolom ibu_tanggal_lahir harus berisi tanggal yang valid.',
+            'wali_tanggal_lahir.date' => 'Kolom wali_tanggal_lahir harus berisi tanggal yang valid.',
         ];
     }
 }

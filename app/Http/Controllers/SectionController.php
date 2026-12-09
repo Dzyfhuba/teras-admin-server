@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Section;
+use App\Models\StudentSection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class SectionController extends Controller
@@ -24,13 +27,13 @@ class SectionController extends Controller
         }
 
         if ($request->filled('search')) {
-            $query->where('name', 'like', '%' . $request->search . '%');
+            $query->where('name', 'like', '%'.$request->search.'%');
         }
 
         $sections = $query
             ->orderBy('grade')
             ->orderBy('name')
-            ->paginate($request->input('per_page', 15));
+            ->paginate(max(1, min(100, $request->integer('per_page', 15))));
 
         return response()->json([
             'message' => 'Data rombel berhasil diambil',
@@ -53,14 +56,14 @@ class SectionController extends Controller
             'academic_year_id' => [
                 'required',
                 'integer',
-                Rule::exists('academic_years', 'id'),
+                Rule::exists('academic_years', 'id')->whereNull('deleted_at'),
             ],
             'grade' => ['required', 'integer', 'between:1,6'],
             'name' => ['required', 'string', 'max:255'],
             'wali_kelas_id' => [
                 'nullable',
                 'integer',
-                Rule::exists('employees', 'id'),
+                Rule::exists('employees', 'id')->whereNull('deleted_at'),
             ],
         ]);
 
@@ -92,7 +95,7 @@ class SectionController extends Controller
         $section = Section::with(['academicYear', 'waliKelas'])
             ->find($id);
 
-        if (!$section) {
+        if (! $section) {
             return response()->json([
                 'message' => 'Rombel tidak ditemukan',
             ], 404);
@@ -111,7 +114,7 @@ class SectionController extends Controller
     {
         $section = Section::find($id);
 
-        if (!$section) {
+        if (! $section) {
             return response()->json([
                 'message' => 'Rombel tidak ditemukan',
             ], 404);
@@ -122,7 +125,7 @@ class SectionController extends Controller
                 'sometimes',
                 'required',
                 'integer',
-                Rule::exists('academic_years', 'id'),
+                Rule::exists('academic_years', 'id')->whereNull('deleted_at'),
             ],
             'grade' => ['sometimes', 'required', 'integer', 'between:1,6'],
             'name' => ['sometimes', 'required', 'string', 'max:255'],
@@ -130,7 +133,7 @@ class SectionController extends Controller
                 'sometimes',
                 'nullable',
                 'integer',
-                Rule::exists('employees', 'id'),
+                Rule::exists('employees', 'id')->whereNull('deleted_at'),
             ],
         ]);
 
@@ -168,7 +171,7 @@ class SectionController extends Controller
     {
         $section = Section::find($id);
 
-        if (!$section) {
+        if (! $section) {
             return response()->json([
                 'message' => 'Rombel tidak ditemukan',
             ], 404);
@@ -183,37 +186,57 @@ class SectionController extends Controller
 
     /**
      * TASK-08: Menampilkan siswa dalam rombel.
-     * Implementasi dikerjakan pada task-08.
      */
-    public function students(string $section)
+    public function students(Request $request, Section $section): JsonResponse
     {
-        return response()->json([
-            'message' => 'Success',
-            'data' => [],
-        ]);
+        $query = $section->students();
+
+        if ($request->filled('status')) {
+            $query->wherePivot('status', $request->string('status')->toString());
+        }
+
+        return $this->paginatedResponse($query->orderBy('students.id')
+            ->paginate(max(1, min(100, $request->integer('per_page', 15)))));
     }
 
     /**
      * TASK-08: Menambahkan siswa ke rombel.
-     * Implementasi dikerjakan pada task-08.
      */
-    public function attachStudents(Request $request, string $section)
+    public function attachStudents(Request $request, Section $section): JsonResponse
     {
-        return response()->json([
-            'message' => 'Success',
-            'data' => null,
-        ], 201);
+        $data = $request->validate([
+            'student_ids' => ['required', 'array', 'min:1'],
+            'student_ids.*' => ['required', 'integer', 'distinct', Rule::exists('students', 'id')->whereNull('deleted_at')],
+            'status' => ['sometimes', Rule::in(StudentSection::STATUSES)],
+        ]);
+
+        $rows = DB::transaction(function () use ($data, $section): array {
+            $studentIds = $data['student_ids'];
+            sort($studentIds);
+            $rows = [];
+
+            foreach ($studentIds as $studentId) {
+                $rows[] = StudentSection::saveEnrollment([
+                    'student_id' => $studentId,
+                    'section_id' => $section->id,
+                    'status' => $data['status'] ?? 'aktif',
+                ]);
+            }
+
+            return $rows;
+        });
+
+        return $this->successResponse($rows, 'Anggota rombel berhasil ditambahkan', 201);
     }
 
     /**
      * TASK-08: Mengeluarkan siswa dari rombel.
-     * Implementasi dikerjakan pada task-08.
      */
-    public function detachStudent(string $section, string $student)
+    public function detachStudent(Section $section, string $student): JsonResponse
     {
-        return response()->json([
-            'message' => 'Success',
-            'data' => null,
-        ]);
+        $row = $section->studentSections()->where('student_id', $student)->firstOrFail();
+        StudentSection::removeEnrollment($row);
+
+        return $this->successResponse(null, 'Anggota rombel berhasil dihapus');
     }
 }

@@ -1,5 +1,7 @@
 # Analisis Backend Laravel API dari Gambar dan Project
 
+> **Dokumen historis — bukan kontrak API aktual.** Dokumen ini merekam analisis dan rencana pada tahap sebelumnya. Pernyataan tentang stub, fitur yang belum tersedia, method endpoint, dan usulan arsitektur di bawah dapat berbeda dari implementasi sekarang. Gunakan [API_DOCUMENTATION.md](API_DOCUMENTATION.md) untuk kontrak backend aktual serta batasan integrasinya. Isi historis dipertahankan sebagai konteks, bukan bukti hasil pengujian runtime.
+
 ## Kesimpulan
 
 Berdasarkan gambar halaman **Data Siswa** dan kode project yang sudah ada, backend Laravel API yang paling jelas dibutuhkan adalah modul administrasi siswa. Halaman tersebut menampilkan judul Data Siswa, tombol Import, serta menu Siswa, Rombel, Kenaikan Kelas, Data Guru, Bel Sekolah, dan Catatan Harian di sidebar.

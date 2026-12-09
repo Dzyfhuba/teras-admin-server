@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AcademicYear;
 use App\Models\Promotion;
 use App\Models\PromotionItem;
 use App\Models\Section;
+use App\Models\Student;
 use App\Models\StudentSection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -45,7 +48,8 @@ class PromotionController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index() {
+    public function index(): JsonResponse
+    {
         $promotions = Promotion::with([
             'sourceAcademicYear',
             'targetAcademicYear',
@@ -72,8 +76,8 @@ class PromotionController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'source_academic_year_id' => ['required', 'integer', 'exists:academic_years,id'],
-            'target_academic_year_id' => ['required', 'integer', 'exists:academic_years,id', 'different:source_academic_year_id'],
+            'source_academic_year_id' => ['required', 'integer', Rule::exists('academic_years', 'id')->whereNull('deleted_at')],
+            'target_academic_year_id' => ['required', 'integer', Rule::exists('academic_years', 'id')->whereNull('deleted_at'), 'different:source_academic_year_id'],
             'source_section_id' => ['required', 'integer', 'exists:sections,id'],
             'target_section_id' => ['nullable', 'integer', 'exists:sections,id'],
             'notes' => ['nullable', 'string', 'max:1000'],
@@ -92,10 +96,13 @@ class PromotionController extends Controller
         }
 
         $promotion = DB::transaction(function () use ($request, $data, $sourceSection): Promotion {
-            // Kunci baris siswa aktif agar dua proses kenaikan tidak berjalan bersamaan.
+            Student::query()->whereHas('studentSections', fn ($query) => $query->where('section_id', $sourceSection->id))
+                ->orderBy('id')->lockForUpdate()->get();
+
             $activeRows = StudentSection::query()
                 ->where('section_id', $sourceSection->id)
                 ->where('status', 'aktif')
+                ->whereHas('student')
                 ->lockForUpdate()
                 ->get()
                 ->keyBy('student_id');
@@ -130,7 +137,7 @@ class PromotionController extends Controller
                 // 2. Buat relasi siswa ke rombel tujuan (hanya naik / tinggal kelas).
                 $newRow = $plan['target_section'] === null
                     ? null
-                    : StudentSection::query()->create([
+                    : StudentSection::saveEnrollment([
                         'student_id' => $sourceRow->student_id,
                         'section_id' => $plan['target_section']->id,
                         'status' => 'aktif',
@@ -165,7 +172,8 @@ class PromotionController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(string $id) {
+    public function show(string $id): JsonResponse
+    {
         $promotion = Promotion::with([
             'sourceAcademicYear',
             'targetAcademicYear',
@@ -184,7 +192,8 @@ class PromotionController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, string $id) {
+    public function update(Request $request, string $id): JsonResponse
+    {
         $promotion = Promotion::with('items')->findOrFail($id);
 
         if ($promotion->status !== 'draft') {
@@ -194,10 +203,10 @@ class PromotionController extends Controller
         }
 
         $validated = $request->validate([
-            'employee_id' => 'nullable|integer|exists:employees,id',
+            'employee_id' => ['nullable', 'integer', Rule::exists('employees', 'id')->whereNull('deleted_at')],
             'notes' => 'nullable|string',
             'students' => 'required|array|min:1',
-            'students.*.student_id' => 'required|integer|exists:students,id',
+            'students.*.student_id' => ['required', 'integer', 'distinct', Rule::exists('students', 'id')->whereNull('deleted_at')],
             'students.*.source_student_section_id' => 'nullable|integer|exists:student_sections,id',
             'students.*.action' => 'required|in:naik,tinggal kelas,lulus,mutasi keluar,mutasi masuk',
             'students.*.target_section_id' => 'nullable|integer|exists:sections,id',
@@ -207,17 +216,15 @@ class PromotionController extends Controller
             $action = $studentData['action'];
             $targetSectionId = $studentData['target_section_id'] ?? null;
 
-            if (in_array($action, ['naik', 'tinggal kelas', 'mutasi masuk']) && !$targetSectionId) {
+            if (in_array($action, ['naik', 'tinggal kelas', 'mutasi masuk']) && ! $targetSectionId) {
                 throw ValidationException::withMessages([
-                    "students.$index.target_section_id" =>
-                        'Kelas tujuan wajib diisi untuk keputusan ini.',
+                    "students.$index.target_section_id" => 'Kelas tujuan wajib diisi untuk keputusan ini.',
                 ]);
             }
 
             if (in_array($action, ['lulus', 'mutasi keluar']) && $targetSectionId) {
                 throw ValidationException::withMessages([
-                    "students.$index.target_section_id" =>
-                        'Kelas tujuan tidak diperlukan untuk keputusan ini.',
+                    "students.$index.target_section_id" => 'Kelas tujuan tidak diperlukan untuk keputusan ini.',
                 ]);
             }
 
@@ -231,13 +238,12 @@ class PromotionController extends Controller
                     ->first();
 
                 if (
-                    !$sourceStudentSection ||
-                    !$sourceStudentSection->section ||
+                    ! $sourceStudentSection ||
+                    ! $sourceStudentSection->section ||
                     $sourceStudentSection->section->academic_year_id != $promotion->source_academic_year_id
                 ) {
                     throw ValidationException::withMessages([
-                        "students.$index.student_id" =>
-                            'Data siswa tidak sesuai dengan tahun ajaran asal.',
+                        "students.$index.student_id" => 'Data siswa tidak sesuai dengan tahun ajaran asal.',
                     ]);
                 }
 
@@ -246,8 +252,7 @@ class PromotionController extends Controller
                     $sourceStudentSection->section_id != $promotion->source_section_id
                 ) {
                     throw ValidationException::withMessages([
-                        "students.$index.student_id" =>
-                            'Siswa tidak terdaftar di kelas asal yang dipilih.',
+                        "students.$index.student_id" => 'Siswa tidak terdaftar di kelas asal yang dipilih.',
                     ]);
                 }
             }
@@ -258,8 +263,7 @@ class PromotionController extends Controller
                 $sourceStudentSection->section->grade != 6
             ) {
                 throw ValidationException::withMessages([
-                    "students.$index.action" =>
-                        'Siswa hanya dapat dinyatakan lulus jika berada di kelas 6.',
+                    "students.$index.action" => 'Siswa hanya dapat dinyatakan lulus jika berada di kelas 6.',
                 ]);
             }
 
@@ -268,8 +272,7 @@ class PromotionController extends Controller
 
                 if ($targetSection->academic_year_id != $promotion->target_academic_year_id) {
                     throw ValidationException::withMessages([
-                        "students.$index.target_section_id" =>
-                            'Kelas tujuan harus berasal dari tahun ajaran tujuan.',
+                        "students.$index.target_section_id" => 'Kelas tujuan harus berasal dari tahun ajaran tujuan.',
                     ]);
                 }
 
@@ -280,8 +283,7 @@ class PromotionController extends Controller
                     if ($action === 'naik') {
                         if ($sourceGrade >= 6 || $targetGrade != $sourceGrade + 1) {
                             throw ValidationException::withMessages([
-                                "students.$index.target_section_id" =>
-                                    'Siswa hanya dapat naik ke tingkat kelas berikutnya.',
+                                "students.$index.target_section_id" => 'Siswa hanya dapat naik ke tingkat kelas berikutnya.',
                             ]);
                         }
                     }
@@ -289,8 +291,7 @@ class PromotionController extends Controller
                     if ($action === 'tinggal kelas') {
                         if ($targetGrade != $sourceGrade) {
                             throw ValidationException::withMessages([
-                                "students.$index.target_section_id" =>
-                                    'Siswa yang tinggal kelas harus tetap berada pada tingkat kelas yang sama.',
+                                "students.$index.target_section_id" => 'Siswa yang tinggal kelas harus tetap berada pada tingkat kelas yang sama.',
                             ]);
                         }
                     }
@@ -326,7 +327,8 @@ class PromotionController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(string $id) {
+    public function destroy(string $id): JsonResponse
+    {
         $promotion = Promotion::with('items')->findOrFail($id);
 
         if ($promotion->status !== 'draft') {
@@ -347,12 +349,19 @@ class PromotionController extends Controller
         ]);
     }
 
-    public function preview(Request $request) {
+    public function preview(Request $request): JsonResponse
+    {
         $validated = $request->validate([
-            'source_academic_year_id' => 'required|integer|exists:academic_years,id',
-            'target_academic_year_id' => 'required|integer|different:source_academic_year_id|exists:academic_years,id',
+            'source_academic_year_id' => ['required', 'integer', Rule::exists('academic_years', 'id')->whereNull('deleted_at')],
+            'target_academic_year_id' => ['required', 'integer', 'different:source_academic_year_id', Rule::exists('academic_years', 'id')->whereNull('deleted_at')],
             'source_section_id' => 'nullable|integer|exists:sections,id',
         ]);
+
+        if (isset($validated['source_section_id']) && ! Section::query()
+            ->whereKey($validated['source_section_id'])
+            ->where('academic_year_id', $validated['source_academic_year_id'])->exists()) {
+            throw ValidationException::withMessages(['source_section_id' => ['Rombel sumber bukan bagian dari tahun ajaran sumber.']]);
+        }
 
         $sourceYear = AcademicYear::findOrFail(
             $validated['source_academic_year_id']
@@ -363,7 +372,7 @@ class PromotionController extends Controller
 
         $studentSections = StudentSection::with([
             'student',
-            'section'
+            'section',
         ])
             ->where('status', 'aktif')
             ->whereHas('student')
@@ -428,21 +437,42 @@ class PromotionController extends Controller
 
             $items = $locked->items()->where('status', 'processed')->lockForUpdate()->get();
 
+            Student::withTrashed()->whereIn('id', $items->pluck('student_id'))->orderBy('id')->lockForUpdate()->get();
+
             $createdRows = StudentSection::query()
                 ->whereIn('id', $items->pluck('created_student_section_id')->filter())
+                ->lockForUpdate()
                 ->get()
                 ->keyBy('id');
+
+            $sourceRows = StudentSection::query()
+                ->whereIn('id', $items->pluck('source_student_section_id')->filter())
+                ->lockForUpdate()->get()->keyBy('id');
 
             // Batalkan hanya jika siswa belum diproses lebih lanjut di rombel tujuan.
             $conflicts = [];
             foreach ($items as $item) {
+                $sourceRow = $sourceRows->get($item->source_student_section_id);
+                $otherActiveSource = StudentSection::query()->where('student_id', $item->student_id)
+                    ->where('status', 'aktif')->where('id', '!=', $item->source_student_section_id)
+                    ->whereHas('section', fn ($query) => $query->where('academic_year_id', $locked->source_academic_year_id))->exists();
+
+                if ($sourceRow === null || (int) $sourceRow->student_id !== (int) $item->student_id
+                    || (int) $sourceRow->section_id !== (int) $locked->source_section_id
+                    || $sourceRow->status !== (self::SOURCE_STATUS_AFTER_ACTION[$item->action] ?? null)
+                    || $otherActiveSource) {
+                    $conflicts[] = $item->student_id;
+                }
+
                 if ($item->created_student_section_id === null) {
                     continue;
                 }
 
                 $createdRow = $createdRows->get($item->created_student_section_id);
 
-                if ($createdRow === null || $createdRow->status !== 'aktif') {
+                if ($createdRow === null || $createdRow->status !== 'aktif'
+                    || (int) $createdRow->student_id !== (int) $item->student_id
+                    || (int) $createdRow->section_id !== (int) $item->target_section_id) {
                     $conflicts[] = $item->student_id;
                 }
             }
@@ -450,7 +480,7 @@ class PromotionController extends Controller
             if ($conflicts !== []) {
                 throw ValidationException::withMessages([
                     'promotion' => [
-                        'Tidak dapat dibatalkan karena status rombel tujuan siswa berikut sudah berubah (student_id): '
+                        'Tidak dapat dibatalkan karena keanggotaan siswa berikut sudah berubah (student_id): '
                         .implode(', ', $conflicts).'.',
                     ],
                 ]);
@@ -483,10 +513,10 @@ class PromotionController extends Controller
      * Susun rencana per siswa dan validasi seluruhnya sebelum ada data yang ditulis.
      *
      * @param  array<string, mixed>  $data
-     * @param  \Illuminate\Support\Collection<int, StudentSection>  $activeRows
+     * @param  Collection<int, StudentSection>  $activeRows
      * @return list<array{source_row: StudentSection, action: string, target_section: Section|null}>
      */
-    private function buildPlans(array $data, Section $sourceSection, $activeRows): array
+    private function buildPlans(array $data, Section $sourceSection, Collection $activeRows): array
     {
         $sourceGrade = (int) $sourceSection->grade;
         $isFinalGrade = $sourceGrade >= self::FINAL_GRADE;

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Imports\StudentsImport;
 use App\Models\AcademicYear;
 use App\Models\Student;
+use App\Models\StudentSection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -83,6 +84,7 @@ class StudentsController extends Controller
             $query->orderBy('id', $direction);
         }
         $students = $query->paginate($filters['per_page'] ?? 15);
+
         return $this->paginatedResponse(
             $students,
             null,
@@ -92,47 +94,51 @@ class StudentsController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-    $data = $this->validateStudent($request);
-    $student = Student::query()->create($data);
-    return $this->successResponse(
-        $student,
-        'data siswa berhasil di save',
-        201,
+        $data = $this->validateStudent($request);
+        $student = Student::query()->create($data);
+
+        return $this->successResponse(
+            $student,
+            'data siswa berhasil di save',
+            201,
         );
     }
 
     public function show(string $id): JsonResponse
     {
-    $student = Student::query()->findOrFail($id);
-    return $this->successResponse(
-        $student,
-        'berhasil mengambil detail siswa',
-    );
+        $student = Student::query()->findOrFail($id);
+
+        return $this->successResponse(
+            $student,
+            'berhasil mengambil detail siswa',
+        );
     }
 
     public function update(Request $request, string $id): JsonResponse
     {
-    $student = Student::query()->findOrFail($id);
-    $data = $this->validateStudent($request, $student);
-    $student->update($data);
-    return $this->successResponse(
-        $student->refresh(),
-        'data siswa berhasil di update',
+        $student = Student::query()->findOrFail($id);
+        $data = $this->validateStudent($request, $student);
+        $student->update($data);
+
+        return $this->successResponse(
+            $student->refresh(),
+            'data siswa berhasil di update',
         );
     }
 
     public function destroy(string $id): JsonResponse
     {
-    $student = Student::query()->findOrFail($id);
-    $student->delete();
-    return $this->successResponse(
-        null,
-        'data siswa berhasil dihapus',
+        $student = Student::query()->findOrFail($id);
+        $student->delete();
+
+        return $this->successResponse(
+            null,
+            'data siswa berhasil dihapus',
         );
     }
 
     // Validasi bahwa upload wajib berupa file XLSX dan ukurannya tidak lebih dari 10 MB.
-    public function import(Request $request)
+    public function import(Request $request): JsonResponse
     {
         // Import harus terhubung ke tepat satu tahun ajaran aktif.
         $validated = $request->validate([
@@ -156,7 +162,8 @@ class StudentsController extends Controller
         $file = $validated['file'];
 
         try {
-            $sheetNames = IOFactory::createReader('Xlsx')->listWorksheetNames($file->getPathname());
+            $sheetInfo = IOFactory::createReader('Xlsx')->listWorksheetInfo($file->getPathname());
+            $sheetNames = array_column($sheetInfo, 'worksheetName');
         } catch (SpreadsheetReaderException) {
             throw ValidationException::withMessages([
                 'file' => ['File Excel tidak dapat dibaca. Pastikan file XLSX valid.'],
@@ -174,11 +181,17 @@ class StudentsController extends Controller
             ]);
         }
 
-        $import = new StudentsImport($activeYears->sole());
+        $dataSheets = array_values(array_map(
+            fn (array $sheet): string => $sheet['worksheetName'],
+            array_filter($sheetInfo, fn (array $sheet): bool => $sheet['totalRows'] > 1),
+        ));
+        $import = new StudentsImport($activeYears->sole(), $dataSheets);
 
         // menjalankan proses import
         try {
-            Excel::import($import, $file);
+            if ($dataSheets !== []) {
+                Excel::import($import, $file);
+            }
         } catch (SpreadsheetReaderException) {
             throw ValidationException::withMessages([
                 'file' => ['File Excel tidak dapat dibaca. Pastikan file XLSX valid.'],
@@ -192,87 +205,95 @@ class StudentsController extends Controller
         ]);
     }
 
-    public function sections(string $student)
+    public function sections(Request $request, Student $student): JsonResponse
     {
-        return response()->json(['message' => 'Success', 'data' => []]);
+        return $this->paginatedResponse($student->studentSections()->with('section.academicYear')
+            ->orderBy('id')->paginate(max(1, min(100, $request->integer('per_page', 15)))));
     }
 
-    public function attachSection(Request $request, string $student)
+    public function attachSection(Request $request, Student $student): JsonResponse
     {
-        return response()->json(['message' => 'Success', 'data' => null], 201);
+        $data = $request->validate([
+            'section_id' => ['required', 'integer', 'exists:sections,id'],
+            'status' => ['sometimes', 'required', Rule::in(StudentSection::STATUSES)],
+        ]);
+        $data['student_id'] = $student->id;
+        $data['status'] ??= 'aktif';
+
+        return $this->successResponse(StudentSection::saveEnrollment($data), 'Penempatan siswa berhasil disimpan', 201);
     }
 
-        /**
-        * @return array<string, mixed>
-        */
-        private function validateStudent(
-            Request $request,
-            ?Student $student = null,
-        ): array {
-            return $request->validate([
-                'nama_lengkap' => [
-                    $student === null ? 'required' : 'sometimes',
-                    'required',
-                    'string',
-                    'max:255',
-                ],
-                'nis' => [
-                    'nullable',
-                    'string',
-                    'max:255',
-                    Rule::unique('students', 'nis')->ignore($student?->id),
-                ],
-                'nisn' => [
-                    'nullable',
-                    'string',
-                    'max:255',
-                    Rule::unique('students', 'nisn')->ignore($student?->id),
-                ],
-                'asal_sekolah' => ['nullable', 'string', 'max:255'],
-                'nik' => ['nullable', 'string', 'max:255'],
-                'jenis_kelamin' => [
-                    'nullable',
-                    'string',
-                    Rule::in(['Laki-laki', 'Perempuan', 'Transgender']),
-                ],
-                'tempat_lahir' => ['nullable', 'string', 'max:255'],
-                'tanggal_lahir' => ['nullable', 'date_format:Y-m-d'],
-                'kk' => ['nullable', 'string', 'max:255'],
-                'alamat' => ['nullable', 'string', 'max:255'],
-                'telepon' => ['nullable', 'string', 'max:255'],
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateStudent(
+        Request $request,
+        ?Student $student = null,
+    ): array {
+        return $request->validate([
+            'nama_lengkap' => [
+                $student === null ? 'required' : 'sometimes',
+                'required',
+                'string',
+                'max:255',
+            ],
+            'nis' => [
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('students', 'nis')->ignore($student?->id),
+            ],
+            'nisn' => [
+                'nullable',
+                'string',
+                'max:255',
+                Rule::unique('students', 'nisn')->ignore($student?->id),
+            ],
+            'asal_sekolah' => ['nullable', 'string', 'max:255'],
+            'nik' => ['nullable', 'string', 'max:255'],
+            'jenis_kelamin' => [
+                'nullable',
+                'string',
+                Rule::in(['Laki-laki', 'Perempuan', 'Transgender']),
+            ],
+            'tempat_lahir' => ['nullable', 'string', 'max:255'],
+            'tanggal_lahir' => ['nullable', 'date_format:Y-m-d'],
+            'kk' => ['nullable', 'string', 'max:255'],
+            'alamat' => ['nullable', 'string', 'max:255'],
+            'telepon' => ['nullable', 'string', 'max:255'],
 
-                'ayah_nama' => ['nullable', 'string', 'max:255'],
-                'ayah_nik' => ['nullable', 'string', 'max:255'],
-                'ayah_pendidikan' => ['nullable', 'string', 'max:255'],
-                'ayah_pekerjaan' => ['nullable', 'string', 'max:255'],
-                'ayah_tempat_lahir' => ['nullable', 'string', 'max:255'],
-                'ayah_tanggal_lahir' => ['nullable', 'date_format:Y-m-d'],
-                'ayah_penghasilan' => ['nullable', 'string', 'max:255'],
-                'ayah_telepon' => ['nullable', 'string', 'max:255'],
+            'ayah_nama' => ['nullable', 'string', 'max:255'],
+            'ayah_nik' => ['nullable', 'string', 'max:255'],
+            'ayah_pendidikan' => ['nullable', 'string', 'max:255'],
+            'ayah_pekerjaan' => ['nullable', 'string', 'max:255'],
+            'ayah_tempat_lahir' => ['nullable', 'string', 'max:255'],
+            'ayah_tanggal_lahir' => ['nullable', 'date_format:Y-m-d'],
+            'ayah_penghasilan' => ['nullable', 'string', 'max:255'],
+            'ayah_telepon' => ['nullable', 'string', 'max:255'],
 
-                'ibu_nama' => ['nullable', 'string', 'max:255'],
-                'ibu_nik' => ['nullable', 'string', 'max:255'],
-                'ibu_pendidikan' => ['nullable', 'string', 'max:255'],
-                'ibu_pekerjaan' => ['nullable', 'string', 'max:255'],
-                'ibu_tempat_lahir' => ['nullable', 'string', 'max:255'],
-                'ibu_tanggal_lahir' => ['nullable', 'date_format:Y-m-d'],
-                'ibu_penghasilan' => ['nullable', 'string', 'max:255'],
-                'ibu_telepon' => ['nullable', 'string', 'max:255'],
+            'ibu_nama' => ['nullable', 'string', 'max:255'],
+            'ibu_nik' => ['nullable', 'string', 'max:255'],
+            'ibu_pendidikan' => ['nullable', 'string', 'max:255'],
+            'ibu_pekerjaan' => ['nullable', 'string', 'max:255'],
+            'ibu_tempat_lahir' => ['nullable', 'string', 'max:255'],
+            'ibu_tanggal_lahir' => ['nullable', 'date_format:Y-m-d'],
+            'ibu_penghasilan' => ['nullable', 'string', 'max:255'],
+            'ibu_telepon' => ['nullable', 'string', 'max:255'],
 
-                'wali_nama' => ['nullable', 'string', 'max:255'],
-                'wali_nik' => ['nullable', 'string', 'max:255'],
-                'wali_pendidikan' => ['nullable', 'string', 'max:255'],
-                'wali_pekerjaan' => ['nullable', 'string', 'max:255'],
-                'wali_tempat_lahir' => ['nullable', 'string', 'max:255'],
-                'wali_tanggal_lahir' => ['nullable', 'date_format:Y-m-d'],
-                'wali_penghasilan' => ['nullable', 'string', 'max:255'],
-                'wali_telepon' => ['nullable', 'string', 'max:255'],
-            ], [
-                'nama_lengkap.required' => 'Nama lengkap wajib diisi.',
-                'nis.unique' => 'NIS sudah digunakan oleh siswa lain.',
-                'nisn.unique' => 'NISN sudah digunakan oleh siswa lain.',
-                'jenis_kelamin.in' => 'Jenis kelamin harus Laki-laki, Perempuan, atau Transgender.',
-                '*.date_format' => 'Tanggal harus menggunakan format YYYY-MM-DD.',
-            ]);
-        }
+            'wali_nama' => ['nullable', 'string', 'max:255'],
+            'wali_nik' => ['nullable', 'string', 'max:255'],
+            'wali_pendidikan' => ['nullable', 'string', 'max:255'],
+            'wali_pekerjaan' => ['nullable', 'string', 'max:255'],
+            'wali_tempat_lahir' => ['nullable', 'string', 'max:255'],
+            'wali_tanggal_lahir' => ['nullable', 'date_format:Y-m-d'],
+            'wali_penghasilan' => ['nullable', 'string', 'max:255'],
+            'wali_telepon' => ['nullable', 'string', 'max:255'],
+        ], [
+            'nama_lengkap.required' => 'Nama lengkap wajib diisi.',
+            'nis.unique' => 'NIS sudah digunakan oleh siswa lain.',
+            'nisn.unique' => 'NISN sudah digunakan oleh siswa lain.',
+            'jenis_kelamin.in' => 'Jenis kelamin harus Laki-laki, Perempuan, atau Transgender.',
+            '*.date_format' => 'Tanggal harus menggunakan format YYYY-MM-DD.',
+        ]);
+    }
 }

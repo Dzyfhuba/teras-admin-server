@@ -2,52 +2,73 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\StudentSection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class StudentSectionController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    public function index(Request $request): JsonResponse
     {
-        return response()->json(['message' => 'Success', 'data' => []]);
+        $query = StudentSection::query()->with('student', 'section.academicYear');
+
+        foreach (['student_id', 'section_id', 'status'] as $field) {
+            if ($request->filled($field)) {
+                $query->where($field, $request->input($field));
+            }
+        }
+
+        if ($request->filled('academic_year_id')) {
+            $query->whereHas('section', fn ($query) => $query->where('academic_year_id', $request->integer('academic_year_id')));
+        }
+
+        return $this->paginatedResponse($query->orderBy('id')
+            ->paginate(max(1, min(100, $request->integer('per_page', 15)))));
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
+    public function store(Request $request): JsonResponse
     {
-        return response()->json(['message' => 'Success', 'data' => null], 201);
+        $data = $this->validateEnrollment($request);
+        $data['status'] ??= 'aktif';
+
+        return $this->successResponse(StudentSection::saveEnrollment($data), 'Penempatan siswa berhasil disimpan', 201);
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id)
+    public function show(StudentSection $studentSection): JsonResponse
     {
-        return response()->json(['message' => 'Success', 'data' => null]);
+        return $this->successResponse($studentSection->load('student', 'section.academicYear'));
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
+    public function update(Request $request, StudentSection $studentSection): JsonResponse
     {
-        return response()->json(['message' => 'Success', 'data' => null]);
+        $data = array_replace($studentSection->only(['student_id', 'section_id', 'status']), $this->validateEnrollment($request, true));
+
+        return $this->successResponse(StudentSection::saveEnrollment($data, $studentSection), 'Penempatan siswa berhasil diperbarui');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
+    public function destroy(StudentSection $studentSection): JsonResponse
     {
-        return response()->json(['message' => 'Success', 'data' => null]);
+        StudentSection::removeEnrollment($studentSection);
+
+        return $this->successResponse(null, 'Penempatan siswa berhasil dihapus');
     }
 
-    public function updateStatus(Request $request, string $id)
+    public function updateStatus(Request $request, StudentSection $studentSection): JsonResponse
     {
-        return response()->json(['message' => 'Success', 'data' => null]);
+        $data = $request->validate(['status' => ['required', Rule::in(StudentSection::STATUSES)]]);
+        $data = array_replace($studentSection->only(['student_id', 'section_id', 'status']), $data);
+
+        return $this->successResponse(StudentSection::saveEnrollment($data, $studentSection), 'Status siswa berhasil diperbarui');
+    }
+
+    /** @return array<string, mixed> */
+    private function validateEnrollment(Request $request, bool $updating = false): array
+    {
+        return $request->validate([
+            'student_id' => [$updating ? 'sometimes' : 'required', 'required', 'integer', Rule::exists('students', 'id')->whereNull('deleted_at')],
+            'section_id' => [$updating ? 'sometimes' : 'required', 'required', 'integer', 'exists:sections,id'],
+            'status' => ['sometimes', 'required', Rule::in(StudentSection::STATUSES)],
+        ]);
     }
 }

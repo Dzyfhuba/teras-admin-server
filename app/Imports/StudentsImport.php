@@ -14,7 +14,8 @@ class StudentsImport implements Import, SkipsUnknownSheets, WithMultipleSheets
      */
     private array $sheetImports = [];
 
-    public function __construct(private readonly AcademicYear $academicYear) {}
+    /** @param list<string>|null $selectedSheets */
+    public function __construct(private readonly AcademicYear $academicYear, private readonly ?array $selectedSheets = null) {}
 
     /**
      * @return list<string>
@@ -58,6 +59,10 @@ class StudentsImport implements Import, SkipsUnknownSheets, WithMultipleSheets
     public function sheets(): array
     {
         foreach (self::sheetNames() as $sheetName) {
+            if ($this->selectedSheets !== null && ! in_array($sheetName, $this->selectedSheets, true)) {
+                continue;
+            }
+
             preg_match('/^([1-6])\s+(.+)$/', $sheetName, $matches);
 
             $this->sheetImports[$sheetName] = new StudentSheetImport(

@@ -6,6 +6,7 @@ use App\Models\AcademicYear;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -49,13 +50,7 @@ class AcademicYearController extends Controller
         $data = $this->validateAcademicYear($request);
         $data['is_active'] ??= false;
 
-        $academicYear = DB::transaction(function () use ($data): AcademicYear {
-            if ($data['is_active']) {
-                AcademicYear::where('is_active', true)->update(['is_active' => false]);
-            }
-
-            return AcademicYear::create($data)->refresh();
-        });
+        $academicYear = $this->saveAcademicYear($data);
 
         return response()->json([
             'message' => 'Data tahun ajaran berhasil disimpan',
@@ -75,15 +70,7 @@ class AcademicYearController extends Controller
     {
         $data = $this->validateAcademicYear($request, $academicYear);
 
-        DB::transaction(function () use ($academicYear, $data): void {
-            if ($data['is_active'] ?? false) {
-                AcademicYear::where('id', '!=', $academicYear->id)
-                    ->where('is_active', true)
-                    ->update(['is_active' => false]);
-            }
-
-            $academicYear->update($data);
-        });
+        $this->saveAcademicYear($data, $academicYear);
 
         return response()->json([
             'message' => 'Data tahun ajaran berhasil diperbarui',
@@ -103,13 +90,7 @@ class AcademicYearController extends Controller
 
     public function activate(AcademicYear $academicYear): JsonResponse
     {
-        DB::transaction(function () use ($academicYear): void {
-            AcademicYear::where('id', '!=', $academicYear->id)
-                ->where('is_active', true)
-                ->update(['is_active' => false]);
-
-            $academicYear->update(['is_active' => true]);
-        });
+        $this->saveAcademicYear(['is_active' => true], $academicYear);
 
         return response()->json([
             'message' => 'Tahun ajaran berhasil diaktifkan',
@@ -129,7 +110,7 @@ class AcademicYearController extends Controller
         $validated = $request->validate([
             'name' => [$academicYear === null ? 'required' : 'sometimes', 'required', 'string', 'max:255', $uniqueName],
             'date_start' => ['nullable', 'date'],
-            'date_end' => ['nullable', 'date', 'after_or_equal:date_start'],
+            'date_end' => ['nullable', 'date'],
             'is_active' => ['sometimes', 'boolean'],
         ], [
             'name.required' => 'Nama tahun ajaran wajib diisi.',
@@ -140,8 +121,8 @@ class AcademicYearController extends Controller
             'is_active.boolean' => 'Status aktif harus berupa nilai boolean.',
         ]);
 
-        $startDate = $validated['date_start'] ?? $academicYear?->date_start;
-        $endDate = $validated['date_end'] ?? $academicYear?->date_end;
+        $startDate = array_key_exists('date_start', $validated) ? $validated['date_start'] : $academicYear?->date_start;
+        $endDate = array_key_exists('date_end', $validated) ? $validated['date_end'] : $academicYear?->date_end;
 
         if ($startDate !== null && $endDate !== null && Carbon::parse($endDate)->lt(Carbon::parse($startDate))) {
             throw ValidationException::withMessages([
@@ -150,5 +131,27 @@ class AcademicYearController extends Controller
         }
 
         return $validated;
+    }
+
+    /** @param array<string, mixed> $data */
+    private function saveAcademicYear(array $data, ?AcademicYear $academicYear = null): AcademicYear
+    {
+        return Cache::lock('academic-years:write', 30)->block(5, function () use ($data, $academicYear): AcademicYear {
+            return DB::transaction(function () use ($data, $academicYear): AcademicYear {
+                if ($data['is_active'] ?? false) {
+                    AcademicYear::query()->where('is_active', true)
+                        ->when($academicYear !== null, fn ($query) => $query->whereKeyNot($academicYear->id))
+                        ->update(['is_active' => false]);
+                }
+
+                if ($academicYear === null) {
+                    return AcademicYear::query()->create($data)->refresh();
+                }
+
+                $academicYear->update($data);
+
+                return $academicYear->refresh();
+            });
+        });
     }
 }

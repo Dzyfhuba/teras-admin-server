@@ -123,6 +123,10 @@ class SchoolBellController extends Controller
             'is_active' => ['sometimes', 'boolean'],
         ], $this->validationMessages());
 
+        if (array_key_exists('duration_seconds', $data) && $data['duration_seconds'] === null) {
+            $data['duration_seconds'] = 0;
+        }
+
         $bell->update($data);
 
         return response()->json([

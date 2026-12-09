@@ -185,11 +185,11 @@ class EmployeeController extends Controller
             'jenis_kelamin' => ['nullable', 'string', Rule::in(['Laki-laki', 'Perempuan'])],
             'tempat_lahir' => ['nullable', 'string', 'max:255'],
             'tanggal_lahir' => ['nullable', 'date'],
-            'alamat' => ['nullable', 'string', 'max:500'],
+            'alamat' => ['nullable', 'string', 'max:255'],
             'telepon' => ['nullable', 'string', 'max:30'],
             'pendidikan_terakhir' => ['nullable', 'string', 'max:50'],
             'jabatan' => ['nullable', 'string', 'max:100'],
-            'tmt_jabatan' => ['nullable', 'string', 'max:50'],
+            'tmt_jabatan' => ['nullable', 'date_format:Y-m-d'],
             'is_active' => ['sometimes', 'boolean'],
         ], [
             'nama_lengkap.required' => 'Nama lengkap wajib diisi.',
