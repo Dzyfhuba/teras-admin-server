@@ -63,16 +63,51 @@ Tombol Import pada gambar seharusnya memanggil endpoint:
 
 Request menggunakan `multipart/form-data` dengan field `file`.
 
-Aturan implementasi saat ini:
+### Proses upload asynchronous
 
-- File wajib berupa `.xlsx` maksimal 10 MB.
-- Heading baris pertama menggunakan key field model `Student` dalam format snake_case, misalnya `nama_lengkap`, `nis`, dan `tanggal_lahir`. `nama_lengkap` wajib; field lain boleh kosong.
-- Nama sheet harus cocok dengan salah satu nama rombel yang didaftarkan pada `app/Imports/StudentsImport.php`. Satu workbook boleh berisi hanya sebagian sheet tersebut.
-- Nama sheet dibaca sebagai tingkat dan nama rombel. Import menggunakan tepat satu tahun ajaran aktif dan mencari atau membuat rombel untuk tahun ajaran tersebut.
-- Baris kosong diabaikan. Nilai `jenis_kelamin` menerima `Laki-laki`/`Perempuan` atau `L`/`P`; tanggal Excel numerik dikonversi sebelum disimpan.
-- Baris dengan NIS atau NISN yang sudah ada dilewati. Baris yang tidak lolos validasi dilaporkan sebagai gagal.
-- Penyimpanan siswa dan relasi rombel berlangsung dalam transaksi import.
-- Respons memuat jumlah `imported`, `skipped`, dan `failed`, serta sheet, nomor baris, dan alasan untuk baris yang dilewati atau gagal.
+Endpoint menerima file, bukan memproses seluruh workbook di dalam HTTP request. Setelah file lolos validasi, backend memastikan tahun ajaran aktif tersedia, menyimpan file sementara pada disk `local`, membuat catatan `student_imports` berstatus `pending`, lalu mengirim `ImportStudentsJob` ke queue khusus `student-imports`.
+
+Respons upload adalah `202 Accepted`, berisi UUID import dan URL untuk memeriksa status. Contoh:
+
+```json
+{
+  "message": "Import siswa diterima dan sedang diproses.",
+  "data": {
+    "id": "UUID-import",
+    "status": "pending",
+    "status_url": "/api/students/imports/UUID-import"
+  }
+}
+```
+
+Status dibaca melalui:
+
+- `GET /api/students/imports/{uuid}`
+
+Status yang dikembalikan adalah `pending`, `processing`, `completed`, atau `failed`. Selama import belum selesai, `summary` bernilai `null`. Jika selesai, `summary` berisi jumlah baris berhasil (`succeeded` dan alias kompatibilitas `imported`), dilewati, gagal, serta rincian kesalahan. Setiap item `errors` memuat nama sheet, nomor baris, ringkasan `reason`, dan rincian kesalahan per atribut tanpa menyertakan nilai data siswa.
+
+`completed` berarti job selesai menjalankan workbook; status ini tidak berarti semua baris valid. Baris yang gagal validasi atau penyimpanan tetap tercantum pada `summary.failed` dan `summary.errors`. `failed` dipakai jika job gagal pada tingkat proses, misalnya exception atau timeout yang tidak dapat ditangani sebagai kesalahan baris.
+
+### Validasi dan pemrosesan workbook
+
+File wajib ada, berformat `.xlsx`, dan berukuran maksimal 10 MB. Workbook memakai header yang sama dengan field model `Student` (misalnya `nama_lengkap`, `nis`, dan `tanggal_lahir`) serta nama sheet rombel yang ditentukan di `StudentsImport`. Workbook boleh hanya berisi sheet rombel yang akan diimpor. Tahun ajaran aktif digunakan untuk membuat relasi siswa ke rombel.
+
+Backend impor perlu:
+
+- Memvalidasi bahwa file wajib ada.
+- Membatasi tipe file ke `.xlsx`.
+- Membatasi ukuran file.
+- Membaca heading pada setiap sheet Excel.
+- Memetakan kolom Excel ke field model `Student`.
+- Membaca nama sheet sebagai nama rombel.
+- Memisahkan nama sheet menjadi tingkat kelas dan nama kelas.
+- Membuat atau mencari data rombel yang sesuai.
+- Membuat relasi siswa ke rombel pada tahun ajaran aktif.
+- Mengabaikan baris kosong.
+- Mencegah duplikasi berdasarkan NIS atau NISN.
+- Memvalidasi format tanggal dan field wajib.
+- Menjalankan parsing di queue agar request upload tidak menunggu seluruh file selesai diproses.
+- Mengembalikan ringkasan jumlah berhasil, dilewati, dan gagal beserta rincian kesalahan per sheet dan nomor baris.
 
 `app/Imports/StudentsImport.php` sudah mendefinisikan 23 sheet untuk kelas 1 sampai kelas 6. Contohnya:
 
@@ -83,7 +118,26 @@ Aturan implementasi saat ini:
 - 6 Al Insan.
 - 6 As Saff.
 
-Implementasi importer dan endpoint berada di `app/Imports/StudentsImport.php`, `app/Imports/StudentSheetImport.php`, dan `app/Http/Controllers/StudentsController.php`. Template unduh tetap merupakan endpoint terpisah.
+`StudentsImport` memetakan heading tersebut ke atribut siswa dan membuat relasi `StudentSection` untuk tahun ajaran aktif.
+
+### Queue, status, dan tabel
+
+`ImportStudentsJob` menerima ID record `student_imports`, mengambil file dari disk `local`, lalu memanggil `Excel::import()` dengan `StudentsImport`. Saat selesai, job menyimpan ringkasan dan status `completed`; jika job gagal, status menjadi `failed` dengan pesan aman untuk API. File sementara dihapus setelah job selesai atau gagal.
+
+- `student_imports` menyimpan metadata dan hasil import: UUID, tahun ajaran, path/nama file, status, summary, serta pesan kegagalan. Tabel ini bukan tempat penyimpanan profil siswa.
+- `jobs` adalah tabel queue Laravel yang menyimpan job yang menunggu atau sedang diambil worker. Job yang berhasil selesai akan dihapus dari antrean. Nama `student-imports` adalah nilai di kolom `queue`, bukan tabel baru.
+- `failed_jobs` menyimpan job yang gagal dieksekusi oleh queue worker. Kesalahan validasi per baris dilaporkan di `student_imports.summary`, bukan otomatis menjadi failed job.
+- `students` menyimpan profil siswa yang berhasil diimpor, sedangkan `student_sections` menyimpan relasi siswa ke rombel dan status keanggotaannya.
+
+Untuk development, jalankan worker yang mendengarkan antrean import:
+
+```bash
+php artisan queue:work database --queue=student-imports --tries=1 --timeout=1800
+```
+
+Worker harus tetap aktif saat import berlangsung. `timeout` job adalah 1800 detik dan nilai fallback `retry_after` koneksi database adalah 1860 detik agar job tidak dianggap kedaluwarsa sebelum batas timeout worker. Queue memindahkan pemrosesan Excel dari request HTTP, tetapi worker dan API tetap membutuhkan koneksi database yang sama dan berfungsi.
+
+Queue adalah tambahan untuk keandalan/performa setelah request sinkron mengalami timeout; queue bukan inti checklist TASK 05. Checklist inti tetap validasi XLSX, pemetaan header dan sheet, penanganan baris kosong/duplikat/invalid, transaksi penyimpanan siswa beserta relasi rombel, dan ringkasan hasil.
 
 Endpoint untuk mengunduh template telah didaftarkan terpisah:
 
@@ -358,14 +412,26 @@ Gagal validasi:
 }
 ```
 
-## 12. Status dan Catatan Integrasi
+## 12. Masalah Kode yang Perlu Diperbaiki
 
-1. Import siswa membaca header field `Student`, mengenali nama sheet rombel, memvalidasi setiap baris, melewati duplikasi NIS/NISN, dan mengembalikan ringkasan hasil.
-2. Import membutuhkan tepat satu tahun ajaran aktif. `AcademicYearController` masih perlu diimplementasikan agar tahun ajaran dapat dikelola melalui API.
-3. Import mencari atau membuat rombel dari nama sheet dan menghubungkan siswa dengan status `aktif`. Cocokkan aturan ini dengan CRUD rombel task-07 saat integrasi.
-4. CRUD pada `StudentsController` dan `SectionController` masih berupa stub; keduanya tidak diubah oleh implementasi import ini.
-5. Route template `GET /api/students/import/template` sudah terdaftar, tetapi `StudentsImportTemplateController` masih berupa stub dan menjadi bagian task-06.
-6. Migration `sections` dan `student_sections` belum mendefinisikan foreign key atau batasan unik untuk relasinya. Tinjau integritas dan aturan duplikasi saat task-07/task-08 diintegrasikan.
+1. `database/migrations/2026_11_19_025213_create_student_sections_table.php` menggunakan `App\Models\Students::class`, tetapi model yang tersedia bernama `Student`.
+
+2. Migrasi harus memperbaiki foreign key agar mengarah ke tabel `students`, bukan nama model atau tabel yang salah.
+
+3. Model `Student` belum menggunakan `SoftDeletes`, sedangkan tabel migration memiliki kolom `deleted_at`.
+
+4. Fillable `Student` belum mencakup:
+   - `ayah_nik`
+   - `ibu_nik`
+   - `wali_nik`
+
+5. Migrasi memiliki data ayah, ibu, dan wali yang lengkap, tetapi model tidak mencakup seluruh data NIK.
+
+6. `SectionController`, `EmployeeController`, dan `AcademicYearController` masih kosong.
+
+7. Route import belum memakai middleware autentikasi.
+
+8. `StudentSection` menggunakan key `students_id`, sedangkan implementasi Laravel yang lazim dapat menggunakan `student_id` agar konsisten.
 
 ## 13. Urutan Implementasi
 

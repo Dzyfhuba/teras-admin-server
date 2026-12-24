@@ -2,17 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use App\Imports\StudentsImport;
+use App\Jobs\ImportStudentsJob;
 use App\Models\AcademicYear;
-use App\Models\Student;
-use Illuminate\Database\Eloquent\Builder;
+use App\Models\StudentImport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
-use Maatwebsite\Excel\Facades\Excel;
-use PhpOffice\PhpSpreadsheet\IOFactory;
-use PhpOffice\PhpSpreadsheet\Reader\Exception as SpreadsheetReaderException;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
 
 class StudentsController extends Controller
 {
@@ -131,64 +129,75 @@ class StudentsController extends Controller
         );
     }
 
-    // Validasi bahwa upload wajib berupa file XLSX dan ukurannya tidak lebih dari 10 MB.
-    public function import(Request $request)
+    public function import(Request $request): JsonResponse
     {
-        // Import harus terhubung ke tepat satu tahun ajaran aktif.
-        $validated = $request->validate([
+        $request->validate([
             'file' => ['required', 'file', 'mimes:xlsx', 'extensions:xlsx', 'max:10240'],
         ]);
 
-        // baca nama sheet dari file
-        $activeYears = AcademicYear::query()
+        $academicYear = AcademicYear::query()
             ->where('is_active', true)
-            ->limit(2)
-            ->get();
+            ->first();
 
-        if ($activeYears->count() !== 1) {
-            throw ValidationException::withMessages([
-                'academic_year' => [
-                    'Import memerlukan tepat satu tahun ajaran aktif.',
+        if ($academicYear === null) {
+            return response()->json([
+                'message' => 'Tidak ada tahun ajaran aktif.',
+                'errors' => [
+                    'academic_year' => ['Tahun ajaran aktif diperlukan untuk mengimpor siswa.'],
                 ],
-            ]);
+            ], 422);
         }
 
-        $file = $validated['file'];
+        $file = $request->file('file');
+        $filePath = $file->store('imports', 'local');
+
+        if ($filePath === false) {
+            throw new RuntimeException('The student import file could not be stored.');
+        }
+
+        $studentImport = StudentImport::query()->create([
+            'uuid' => (string) Str::uuid(),
+            'academic_year_id' => $academicYear->id,
+            'file_path' => $filePath,
+            'original_name' => $file->getClientOriginalName(),
+            'status' => 'pending',
+        ]);
 
         try {
-            $sheetNames = IOFactory::createReader('Xlsx')->listWorksheetNames($file->getPathname());
-        } catch (SpreadsheetReaderException) {
-            throw ValidationException::withMessages([
-                'file' => ['File Excel tidak dapat dibaca. Pastikan file XLSX valid.'],
+            ImportStudentsJob::dispatch($studentImport->id)
+                ->onQueue('student-imports');
+        } catch (Throwable $exception) {
+            $studentImport->update([
+                'status' => 'failed',
+                'failure_message' => 'Import tidak dapat dimasukkan ke antrean.',
             ]);
+            Storage::disk('local')->delete($filePath);
+
+            throw $exception;
         }
 
-        // Memeriksa nama sheet yang tidak dikenal
-        $unknownSheets = array_values(array_diff($sheetNames, StudentsImport::sheetNames()));
-
-        if ($unknownSheets !== []) {
-            throw ValidationException::withMessages([
-                'file' => [
-                    'Nama sheet tidak dikenali: '.implode(', ', $unknownSheets).'.',
-                ],
-            ]);
-        }
-
-        $import = new StudentsImport($activeYears->sole());
-
-        // menjalankan proses import
-        try {
-            Excel::import($import, $file);
-        } catch (SpreadsheetReaderException) {
-            throw ValidationException::withMessages([
-                'file' => ['File Excel tidak dapat dibaca. Pastikan file XLSX valid.'],
-            ]);
-        }
-
-        // Mengembalikan ringkasan hasil import
         return response()->json([
-            'message' => 'Import siswa selesai.',
-            'data' => $import->summary(),
+            'message' => 'Import siswa diterima dan sedang diproses.',
+            'data' => [
+                'id' => $studentImport->uuid,
+                'status' => $studentImport->status,
+                'status_url' => route('students.imports.show', $studentImport, absolute: false),
+            ],
+        ], 202);
+    }
+
+    public function importStatus(StudentImport $studentImport): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Status import siswa.',
+            'data' => [
+                'id' => $studentImport->uuid,
+                'status' => $studentImport->status,
+                'summary' => $studentImport->summary,
+                'error' => $studentImport->failure_message,
+                'created_at' => $studentImport->created_at,
+                'updated_at' => $studentImport->updated_at,
+            ],
         ]);
     }
 
