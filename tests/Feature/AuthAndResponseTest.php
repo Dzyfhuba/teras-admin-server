@@ -2,6 +2,7 @@
 
 use App\Enums\UserRole;
 use App\Http\Concerns\ApiResponse;
+use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\JsonResponse;
@@ -103,7 +104,10 @@ test('guru role can read students and manage daily notes but cannot write studen
     Sanctum::actingAs($guru);
 
     $this->getJson('/api/students')->assertOk();
-    $this->postJson('/api/daily-notes', [])->assertCreated();
+    $this->postJson('/api/daily-notes', [
+        'date' => '2026-12-24',
+        'content' => 'Catatan pengujian akses guru.',
+    ])->assertCreated();
 
     $this->postJson('/api/students', [])->assertForbidden();
     $this->deleteJson('/api/students/1')->assertForbidden();
@@ -114,7 +118,7 @@ test('staff role can write students but cannot delete students or run promotions
     $staff = User::factory()->withRole(UserRole::Staff)->create();
     Sanctum::actingAs($staff);
 
-    $this->postJson('/api/students', [])->assertCreated();
+    $this->postJson('/api/students', ['nama_lengkap' => 'Siswa Tes'])->assertCreated();
     $this->deleteJson('/api/students/1')->assertForbidden();
     $this->postJson('/api/promotions/preview')->assertForbidden();
 });
@@ -123,8 +127,9 @@ test('admin and kepala sekolah can access high privilege endpoints', function (U
     $user = User::factory()->withRole($role)->create();
     Sanctum::actingAs($user);
 
-    $this->deleteJson('/api/students/1')->assertOk();
-    $this->postJson('/api/promotions/preview')->assertOk();
+    $student = Student::factory()->create();
+    $this->deleteJson('/api/students/'.$student->id)->assertOk();
+    $this->postJson('/api/promotions/preview')->assertUnprocessable();
 })->with([
     'admin' => [UserRole::Admin],
     'kepala_sekolah' => [UserRole::KepalaSekolah],

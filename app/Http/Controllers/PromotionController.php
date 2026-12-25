@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AcademicYear;
 use App\Models\Promotion;
 use App\Models\PromotionItem;
 use App\Models\Section;
 use App\Models\StudentSection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -45,7 +47,8 @@ class PromotionController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index() {
+    public function index()
+    {
         $promotions = Promotion::with([
             'sourceAcademicYear',
             'targetAcademicYear',
@@ -165,7 +168,8 @@ class PromotionController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(string $id) {
+    public function show(string $id)
+    {
         $promotion = Promotion::with([
             'sourceAcademicYear',
             'targetAcademicYear',
@@ -184,7 +188,8 @@ class PromotionController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, string $id) {
+    public function update(Request $request, string $id)
+    {
         $promotion = Promotion::with('items')->findOrFail($id);
 
         if ($promotion->status !== 'draft') {
@@ -207,17 +212,15 @@ class PromotionController extends Controller
             $action = $studentData['action'];
             $targetSectionId = $studentData['target_section_id'] ?? null;
 
-            if (in_array($action, ['naik', 'tinggal kelas', 'mutasi masuk']) && !$targetSectionId) {
+            if (in_array($action, ['naik', 'tinggal kelas', 'mutasi masuk']) && ! $targetSectionId) {
                 throw ValidationException::withMessages([
-                    "students.$index.target_section_id" =>
-                        'Kelas tujuan wajib diisi untuk keputusan ini.',
+                    "students.$index.target_section_id" => 'Kelas tujuan wajib diisi untuk keputusan ini.',
                 ]);
             }
 
             if (in_array($action, ['lulus', 'mutasi keluar']) && $targetSectionId) {
                 throw ValidationException::withMessages([
-                    "students.$index.target_section_id" =>
-                        'Kelas tujuan tidak diperlukan untuk keputusan ini.',
+                    "students.$index.target_section_id" => 'Kelas tujuan tidak diperlukan untuk keputusan ini.',
                 ]);
             }
 
@@ -231,13 +234,12 @@ class PromotionController extends Controller
                     ->first();
 
                 if (
-                    !$sourceStudentSection ||
-                    !$sourceStudentSection->section ||
+                    ! $sourceStudentSection ||
+                    ! $sourceStudentSection->section ||
                     $sourceStudentSection->section->academic_year_id != $promotion->source_academic_year_id
                 ) {
                     throw ValidationException::withMessages([
-                        "students.$index.student_id" =>
-                            'Data siswa tidak sesuai dengan tahun ajaran asal.',
+                        "students.$index.student_id" => 'Data siswa tidak sesuai dengan tahun ajaran asal.',
                     ]);
                 }
 
@@ -246,8 +248,7 @@ class PromotionController extends Controller
                     $sourceStudentSection->section_id != $promotion->source_section_id
                 ) {
                     throw ValidationException::withMessages([
-                        "students.$index.student_id" =>
-                            'Siswa tidak terdaftar di kelas asal yang dipilih.',
+                        "students.$index.student_id" => 'Siswa tidak terdaftar di kelas asal yang dipilih.',
                     ]);
                 }
             }
@@ -258,8 +259,7 @@ class PromotionController extends Controller
                 $sourceStudentSection->section->grade != 6
             ) {
                 throw ValidationException::withMessages([
-                    "students.$index.action" =>
-                        'Siswa hanya dapat dinyatakan lulus jika berada di kelas 6.',
+                    "students.$index.action" => 'Siswa hanya dapat dinyatakan lulus jika berada di kelas 6.',
                 ]);
             }
 
@@ -268,8 +268,7 @@ class PromotionController extends Controller
 
                 if ($targetSection->academic_year_id != $promotion->target_academic_year_id) {
                     throw ValidationException::withMessages([
-                        "students.$index.target_section_id" =>
-                            'Kelas tujuan harus berasal dari tahun ajaran tujuan.',
+                        "students.$index.target_section_id" => 'Kelas tujuan harus berasal dari tahun ajaran tujuan.',
                     ]);
                 }
 
@@ -280,8 +279,7 @@ class PromotionController extends Controller
                     if ($action === 'naik') {
                         if ($sourceGrade >= 6 || $targetGrade != $sourceGrade + 1) {
                             throw ValidationException::withMessages([
-                                "students.$index.target_section_id" =>
-                                    'Siswa hanya dapat naik ke tingkat kelas berikutnya.',
+                                "students.$index.target_section_id" => 'Siswa hanya dapat naik ke tingkat kelas berikutnya.',
                             ]);
                         }
                     }
@@ -289,8 +287,7 @@ class PromotionController extends Controller
                     if ($action === 'tinggal kelas') {
                         if ($targetGrade != $sourceGrade) {
                             throw ValidationException::withMessages([
-                                "students.$index.target_section_id" =>
-                                    'Siswa yang tinggal kelas harus tetap berada pada tingkat kelas yang sama.',
+                                "students.$index.target_section_id" => 'Siswa yang tinggal kelas harus tetap berada pada tingkat kelas yang sama.',
                             ]);
                         }
                     }
@@ -326,7 +323,8 @@ class PromotionController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(string $id) {
+    public function destroy(string $id)
+    {
         $promotion = Promotion::with('items')->findOrFail($id);
 
         if ($promotion->status !== 'draft') {
@@ -347,7 +345,8 @@ class PromotionController extends Controller
         ]);
     }
 
-    public function preview(Request $request) {
+    public function preview(Request $request)
+    {
         $validated = $request->validate([
             'source_academic_year_id' => 'required|integer|exists:academic_years,id',
             'target_academic_year_id' => 'required|integer|different:source_academic_year_id|exists:academic_years,id',
@@ -363,7 +362,7 @@ class PromotionController extends Controller
 
         $studentSections = StudentSection::with([
             'student',
-            'section'
+            'section',
         ])
             ->where('status', 'aktif')
             ->whereHas('student')
@@ -483,7 +482,7 @@ class PromotionController extends Controller
      * Susun rencana per siswa dan validasi seluruhnya sebelum ada data yang ditulis.
      *
      * @param  array<string, mixed>  $data
-     * @param  \Illuminate\Support\Collection<int, StudentSection>  $activeRows
+     * @param  Collection<int, StudentSection>  $activeRows
      * @return list<array{source_row: StudentSection, action: string, target_section: Section|null}>
      */
     private function buildPlans(array $data, Section $sourceSection, $activeRows): array

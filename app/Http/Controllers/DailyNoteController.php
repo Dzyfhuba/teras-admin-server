@@ -3,12 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\DailyNote;
-use App\Http\Requests\StoreDailyNoteRequest;
-use App\Http\Requests\UpdateDailyNoteRequest;
-use App\Http\Resources\DailyNoteResource;
-use App\Models\AcademicYear;
-use App\Models\DailyNote;
-use App\Models\Employee;
 use App\Models\Section;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;

@@ -15,22 +15,18 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login'])->name('login');
 
-Route::post('/students/import', [StudentsController::class, 'import']);
-Route::get('/students/import/template', [StudentsImportTemplateController::class, 'download']);
-Route::get('/students/imports/{studentImport}', [StudentsController::class, 'importStatus'])
-    ->name('students.imports.show');
-Route::get('/students/{student}/sections', [StudentsController::class, 'sections']);
-Route::post('/students/{student}/sections', [StudentsController::class, 'attachSection']);
-Route::apiResource('students', StudentsController::class);
+Route::middleware('auth:sanctum')->group(function (): void {
+    Route::post('/logout', [AuthController::class, 'logout']);
+    Route::get('/me', [AuthController::class, 'me']);
 
     Route::get('/user', function (Request $request) {
         return $request->user();
     });
 
-    Route::middleware([
-        // 'role:admin,kepala_sekolah,guru,staff'
-    ])->group(function (): void {
+    Route::middleware('role:admin,kepala_sekolah,guru,staff')->group(function (): void {
         Route::get('/students/import/template', [StudentsImportTemplateController::class, 'download']);
+        Route::get('/students/imports/{studentImport}', [StudentsController::class, 'importStatus'])
+            ->name('students.imports.show');
         Route::get('/students/{student}/sections', [StudentsController::class, 'sections']);
         Route::apiResource('students', StudentsController::class)->only(['index', 'show']);
 
